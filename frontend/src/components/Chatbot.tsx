@@ -354,7 +354,7 @@ const Chatbot: React.FC<ChatbotProps> = ({ videos }) => {
                 transition: 'all 0.2s'
               }}
             >
-              {showVideoSelector ? 'Hide' : 'Show'} Context ({selectedVideoIds.size})
+              {showVideoSelector ? 'Hide' : 'Show'} Pinned ({selectedVideoIds.size})
             </button>
             <button
               onClick={startNewChat}
@@ -389,7 +389,7 @@ const Chatbot: React.FC<ChatbotProps> = ({ videos }) => {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
             <label style={{ fontWeight: 600, color: '#c9d1d9', fontSize: '0.9rem' }}>
-              Select Videos for Context ({selectedVideoIds.size} selected)
+              Pin Videos to Prioritize ({selectedVideoIds.size} pinned)
             </label>
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
               <select
@@ -647,7 +647,7 @@ const Chatbot: React.FC<ChatbotProps> = ({ videos }) => {
           onKeyDown={handleKeyDown}
           placeholder={
             selectedVideoIds.size === 0
-              ? 'Select videos above for context, then type your message...'
+              ? 'Ask for hooks, scripts or ideas... (the channel library is searched automatically)'
               : 'Type your message... (Shift+Enter for new line)'
           }
           disabled={loading}
@@ -696,9 +696,16 @@ const Chatbot: React.FC<ChatbotProps> = ({ videos }) => {
       {/* Info */}
       <div style={{ marginTop: '1rem', padding: '0.75rem 1rem', backgroundColor: '#1c2128', borderRadius: '6px', border: '1px solid #30363d' }}>
         <div style={{ fontSize: '0.75rem', color: '#8b949e', lineHeight: '1.6' }}>
-          <strong style={{ color: '#c9d1d9' }}>Powered by GPT-3.5 Turbo</strong>
+          <strong style={{ color: '#c9d1d9' }}>Powered by GPT-6.2 Sol</strong>
           {' · '}
-          Using {selectedVideoIds.size > 0 ? <strong style={{ color: '#58a6ff' }}>{selectedVideoIds.size} video(s)</strong> : 'no videos'} as pattern context.
+          Searches the full channel library
+          {selectedVideoIds.size > 0 && (
+            <>
+              {', prioritizing '}
+              <strong style={{ color: '#58a6ff' }}>{selectedVideoIds.size} pinned video(s)</strong>
+            </>
+          )}
+          .
           {' · '}
           Shift+Enter for new lines.
         </div>

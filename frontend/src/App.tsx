@@ -4,7 +4,6 @@ import { DataTable } from './components/DataTable';
 import { VideoEmbeddingsEditor } from './components/VideoEmbeddingsEditor';
 import { VideoDetailView } from './components/VideoDetailView';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
-import { PromptAssistant } from './components/PromptAssistant';
 import { PendingEmbeddings } from './components/PendingEmbeddings';
 import { Chatbot } from './components/Chatbot';
 
@@ -35,7 +34,7 @@ function App() {
   } | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<YouTubeVideo | null>(null);
   const [detailVideo, setDetailVideo] = useState<YouTubeVideo | null>(null);
-  const [activeTab, setActiveTab] = useState<'table' | 'analytics' | 'prompt' | 'pending' | 'chatbot'>('table');
+  const [activeTab, setActiveTab] = useState<'table' | 'analytics' | 'pending' | 'chatbot'>('table');
 
   useEffect(() => {
     testConnection();
@@ -274,23 +273,6 @@ function App() {
           Analytics
         </button>
         <button
-          onClick={() => setActiveTab('prompt')}
-          style={{
-            padding: '0.75rem 1.25rem',
-            backgroundColor: 'transparent',
-            color: activeTab === 'prompt' ? '#f0f6fc' : '#8b949e',
-            border: 'none',
-            borderBottom: activeTab === 'prompt' ? '2px solid #f78166' : '2px solid transparent',
-            cursor: 'pointer',
-            fontSize: '0.95rem',
-            fontWeight: activeTab === 'prompt' ? 600 : 400,
-            transition: 'all 0.2s',
-            marginBottom: '-1px',
-          }}
-        >
-          Prompt Assistant
-        </button>
-        <button
           onClick={() => setActiveTab('pending')}
           style={{
             padding: '0.75rem 1.25rem',
@@ -349,10 +331,6 @@ function App() {
 
           {activeTab === 'analytics' && (
             <AnalyticsDashboard videos={data} />
-          )}
-
-          {activeTab === 'prompt' && (
-            <PromptAssistant videos={data} />
           )}
 
           {activeTab === 'pending' && (

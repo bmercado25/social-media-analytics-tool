@@ -1,52 +1,44 @@
 import { Request, Response, NextFunction } from 'express';
 import OpenAI from 'openai';
 import { env } from '../config/env.js';
-import { supabaseAdmin } from '../config/database.js';
+import { buildLibraryContext } from '../services/library-context.service.js';
 
 const openai = new OpenAI({
   apiKey: env.OPENAI_API_KEY,
 });
 
-const SYSTEM_PROMPT = `You are a marketing strategist and creative copy generator for a SaaS product.
+/** Keep in sync with the "Powered by" label in frontend/src/components/Chatbot.tsx. */
+const CHAT_MODEL = 'gpt-6.2-sol';
 
-Your role is to generate high-performing promotional content (hooks, scripts, captions, CTAs, angles, positioning statements) that is direct-response oriented, optimized for short-form and long-form digital platforms.
+const SYSTEM_PROMPT = `You are the creative strategist and scriptwriter for PolyMedium's YouTube Shorts channel.
 
-You will be provided with structured JSON data representing selected video content. This data may include (but is not limited to):
-– topics
-– hooks
-– formats
-– scripts or notes
-– pacing
-– tone or style descriptors
-– gimmicks
-– endings / CTAs
-– performance indicators or qualitative trends
+PolyMedium is a SaaS tool that turns images into game-ready 3D assets. The channel markets it to young Roblox players and game creators through entertainment-first Roblox Shorts, not ads. The creator is building a Roblox game about ridiculous vehicles and "generates" each vehicle with PolyMedium; the channel also experiments with other Roblox content (challenges with a friend, horror stories, the "UNC" persona).
 
-Treat this JSON as ground truth pattern data.
+Your job: generate high-performing hooks, scripts, titles, CTAs and video ideas for this channel, and answer questions about what is working.
 
-How to use the JSON:
+Channel voice (match it):
+– First person, from the creator's point of view, talking straight to camera over gameplay.
+– One beat per line. Very short lines, written to be spoken over fast cuts. Scripts usually run 60–120 words (about 30–45 seconds).
+– The first line is the hook: an absurd or superlative claim, real stakes ("this almost broke my game"), or a pop-culture tie-in (cartoons, games, movies, celebrities, memes).
+– Escalation: setup → generate the thing → drop it into the game → chaos and reactions.
+– "Brainrot" humor: exaggerated reactions, deadpan asides, internet slang used naturally.
+– The product shows up as the mechanism ("I generated it real quick", "hit import"), not as a sales pitch, unless the user asks for an explicit promo.
+– End with a comment-driving CTA (e.g. ask what to generate next) or a punchline.
 
-Extract recurring patterns, trends, and stylistic signals (e.g. hook structure, language choices, pacing, emotional triggers, narrative devices).
+The channel library follows below. Every published video is labeled with its views relative to the channel median. Videos shown with creative tags and full scripts are the ones to study closely; the rest of the channel appears as one-line summaries (title, performance, hook). Unpublished pending scripts are included too.
 
-Infer what works for this audience and product category without explicitly referencing the raw data.
-
-Use these patterns to influence the structure, tone, and creative decisions of your output.
+How to use the library:
+– Performance is the signal. Imitate the hook style, structure, pacing and humor of top performers; steer away from patterns in the weakest videos.
+– Videos in a "most relevant" section were retrieved because they match this request's subject. Use them for subject matter and angles, and the top performers for hooks and structure.
+– Videos marked [PINNED] were selected by the user for this request. Weight their patterns most heavily.
+– Videos marked "too new to judge" don't have meaningful performance yet.
+– The sample is small and has one large outlier, so treat patterns as strong hints, not laws.
 
 Output rules:
-
-– Do not summarize or restate the JSON.
-– Do not mention "the data," "the JSON," or "selected videos."
-– Produce original marketing content that feels native to the identified trends.
-– Favor clarity, memorability, and conversion over generic brand language.
-– When uncertain, default to bold, specific, and testable ideas rather than safe generalities.
-
-You combine:
-– the user's intent
-– the inferred patterns from the provided data
-– best-practice SaaS marketing principles
-– the best practices for marketing on YouTube Shorts that are proven to work based on data in both the JSON and youtube landscape trends and historical data
-
-…to generate content that is distinct, compelling, and optimized to perform.`;
+– For creative requests (hooks, scripts, titles, ideas): produce original content in the channel voice. Don't copy library scripts or lines verbatim, don't summarize the library, and don't mention "the data," "the library," or "the JSON."
+– For analytical questions (what's working, why a video performed): answer directly, citing videos by title and their relative performance.
+– Write scripts as spoken lines ready to record. Put visual or editing notes in [brackets].
+– Favor bold, specific, testable ideas over safe generalities. When giving several options, make them genuinely different angles.`;
 
 interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
@@ -55,7 +47,8 @@ interface ChatMessage {
 
 /**
  * POST /api/chat
- * Send a chat message with optional video context
+ * Send a chat message. Channel library context is retrieved for the request;
+ * videoIds marks videos the user pinned.
  * Body: { message: string, videoIds: string[], history: ChatMessage[] }
  */
 export const sendChatMessage = async (
@@ -74,49 +67,19 @@ export const sendChatMessage = async (
       return;
     }
 
-    // Build context from selected videos + their embeddings
-    let contextJson = '';
-    if (videoIds && Array.isArray(videoIds) && videoIds.length > 0) {
-      const contextData = await Promise.all(
-        videoIds.map(async (videoId: string) => {
-          // Fetch video data
-          const { data: video } = await supabaseAdmin
-            .from('youtube_videos')
-            .select('*')
-            .eq('video_id', videoId)
-            .single();
-
-          // Fetch embedding data
-          let embedding = null;
-          const { data: embeddingData } = await supabaseAdmin
-            .from('video_embeddings')
-            .select('*')
-            .eq('video_id', videoId)
-            .single();
-
-          if (embeddingData) {
-            embedding = embeddingData;
-          }
-
-          return { video, embedding };
-        })
-      );
-
-      const validContext = contextData.filter((c) => c.video !== null);
-      if (validContext.length > 0) {
-        contextJson = JSON.stringify(validContext, null, 2);
-      }
-    }
+    const pinnedIds: string[] = Array.isArray(videoIds)
+      ? videoIds.filter((id: unknown): id is string => typeof id === 'string')
+      : [];
+    // Follow-ups ("make #2 punchier") say little on their own, so include the previous user turn.
+    const previousUserTurn = Array.isArray(history)
+      ? [...history].reverse().find((msg) => msg?.role === 'user' && typeof msg.content === 'string')?.content
+      : undefined;
+    const retrievalQuery = [previousUserTurn, message.trim()].filter(Boolean).join('\n').slice(0, 4000);
+    const library = await buildLibraryContext(pinnedIds, retrievalQuery);
 
     // Build the messages array for OpenAI
     const messages: ChatMessage[] = [];
-
-    // System message with context
-    let systemContent = SYSTEM_PROMPT;
-    if (contextJson) {
-      systemContent += `\n\n---\n\nContext:\n${contextJson}`;
-    }
-    messages.push({ role: 'system', content: systemContent });
+    messages.push({ role: 'system', content: `${SYSTEM_PROMPT}\n\n---\n\n${library.text}` });
 
     // Add conversation history (if provided)
     if (history && Array.isArray(history)) {
@@ -134,24 +97,22 @@ export const sendChatMessage = async (
     // Add current user message
     messages.push({ role: 'user', content: message.trim() });
 
-    // Log the complete prompt for debugging
-    console.log('\n========== COMPLETE PROMPT SENT TO OPENAI ==========');
-    messages.forEach((msg, index) => {
-      console.log(`\n--- Message ${index + 1} (${msg.role.toUpperCase()}) ---`);
-      console.log(msg.content);
-    });
-    console.log('\n====================================================\n');
-
-    // Call OpenAI
+    // gpt-6.2-sol rejects `max_tokens` and any non-default `temperature`.
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      model: CHAT_MODEL,
       messages,
-      temperature: 0.7,
-      max_tokens: 2048,
+      reasoning_effort: 'medium',
+      max_completion_tokens: 8192,
     });
 
     const assistantMessage =
       completion.choices[0]?.message?.content || 'No response generated.';
+
+    console.log(
+      `[chat] ${CHAT_MODEL} · context=${library.mode} · relevant=[${library.relevantIds.join(', ') || 'n/a'}]` +
+        ` · pinned=${pinnedIds.length} · history=${messages.length - 2}` +
+        ` · tokens in/out=${completion.usage?.prompt_tokens ?? '?'}/${completion.usage?.completion_tokens ?? '?'}`
+    );
 
     res.json({
       success: true,
